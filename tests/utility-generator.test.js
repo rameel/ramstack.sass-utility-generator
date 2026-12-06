@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath as file_url_to_path } from "node:url";
+import { resolve } from "node:path";
 import { compileString as compile_sass } from "sass";
 
-const project_root = resolve(dirname(file_url_to_path(import.meta.url)), "..");
+const project_root = resolve(import.meta.dirname, "..");
 
 function compile(source, breakpoints, media_queries) {
   const settings = [];
@@ -37,6 +36,17 @@ function compile(source, breakpoints, media_queries) {
   assert.deepEqual(warnings, []);
   return result.css.trim();
 }
+
+const built_in_media = new Map([
+  ["light", "(prefers-color-scheme: light)"],
+  ["dark", "(prefers-color-scheme: dark)"],
+  ["pointer", "(pointer: fine)"],
+  ["touch", "(pointer: coarse)"],
+  ["contrast", "(prefers-contrast: more)"],
+  ["reduce", "(prefers-reduced-motion: reduce)"],
+  ["motion", "(prefers-reduced-motion: no-preference)"],
+  ["print", "print"],
+]);
 
 function expected_media_variant(variant, query) {
   return String.raw`.x {
@@ -159,27 +169,19 @@ test("media variants named with group- only add a class prefix", () => {
   );
 });
 
-test("built-in media variants generate their query and class prefix", () => {
-  const variants = new Map([
-    ["light", "(prefers-color-scheme: light)"],
-    ["dark", "(prefers-color-scheme: dark)"],
-    ["pointer", "(pointer: fine)"],
-    ["touch", "(pointer: coarse)"],
-    ["contrast", "(prefers-contrast: more)"],
-    ["reduce", "(prefers-reduced-motion: reduce)"],
-    ["motion", "(prefers-reduced-motion: no-preference)"],
-  ]);
-
-  for (const [variant, query] of variants) {
-    const actual = compile(`
-      .x {
-        @include utilities.variants(${variant}) {
-          color: red;
+test("built-in media variants generate their query and class prefix", async (t) => {
+  for (const [variant, query] of built_in_media) {
+    await t.test(variant, () => {
+      const actual = compile(`
+        .x {
+          @include utilities.variants(${variant}) {
+            color: red;
+          }
         }
-      }
-    `);
+      `);
 
-    assert.equal(actual, expected_media_variant(variant, query), variant);
+      assert.equal(actual, expected_media_variant(variant, query));
+    });
   }
 });
 
@@ -223,53 +225,59 @@ test("responsive uses the default breakpoint map", () => {
     }
   `);
 
-  const queries = [...actual.matchAll(/@media ([^{]+)\s+\{/g)].map((match) =>
-    match[1].trim(),
-  );
-  const prefixes = [...actual.matchAll(/\.([a-z]+)\\:x/g)].map(
-    (match) => match[1],
-  );
+  assert.equal(
+    actual,
+    String.raw`.x {
+  color: red;
+}
 
-  assert.deepEqual(queries, [
-    "(min-width: 576px)",
-    "(min-width: 768px)",
-    "(min-width: 992px)",
-    "(min-width: 1200px)",
-    "(min-width: 1400px)",
-  ]);
-  assert.deepEqual(prefixes, ["sm", "md", "lg", "xl", "xxl"]);
-  assert.doesNotMatch(actual, /\.xs\\:x/);
+@media (min-width: 576px) {
+  .sm\:x {
+    color: red;
+  }
+}
+@media (min-width: 768px) {
+  .md\:x {
+    color: red;
+  }
+}
+@media (min-width: 992px) {
+  .lg\:x {
+    color: red;
+  }
+}
+@media (min-width: 1200px) {
+  .xl\:x {
+    color: red;
+  }
+}
+@media (min-width: 1400px) {
+  .xxl\:x {
+    color: red;
+  }
+}`,
+  );
 });
 
-test("reserved breakpoint names are rejected", () => {
-  const reservedNames = [
-    "responsive",
-    "light",
-    "dark",
-    "pointer",
-    "touch",
-    "contrast",
-    "reduce",
-    "motion",
-    "print",
-  ];
-
-  for (const name of reservedNames) {
-    assert.throws(
-      () => compile("", `(${name}: 900px)`),
-      new RegExp(`Breakpoint \`${name}\` conflicts with a media variant\\.`),
-      name,
-    );
+test("reserved breakpoint names are rejected", async (t) => {
+  for (const name of ["responsive", ...built_in_media.keys()]) {
+    await t.test(name, () => {
+      assert.throws(
+        () => compile("", `(${name}: 900px)`),
+        new RegExp(`Breakpoint \`${name}\` conflicts with a media variant\\.`),
+      );
+    });
   }
 });
 
-test("breakpoints must be zero or non-negative lengths", () => {
+test("breakpoints must be zero or non-negative lengths", async (t) => {
   for (const value of ["null", "false", "400", "-1px"]) {
-    assert.throws(
-      () => compile("", `(invalid: ${value})`),
-      /Breakpoint `invalid` must be zero or a non-negative length\./,
-      value,
-    );
+    await t.test(value, () => {
+      assert.throws(
+        () => compile("", `(invalid: ${value})`),
+        /Breakpoint `invalid` must be zero or a non-negative length\./,
+      );
+    });
   }
 });
 
@@ -352,23 +360,21 @@ test("responsive combines with pseudo variants", () => {
   );
 });
 
-test("media shorthands generate the corresponding variants", () => {
-  const shorthands = new Map([
-    ["light", "(prefers-color-scheme: light)"],
-    ["dark", "(prefers-color-scheme: dark)"],
-    ["print", "print"],
-  ]);
-
-  for (const [mixin, query] of shorthands) {
-    const actual = compile(`
-      .x {
-        @include utilities.${mixin}() {
-          color: red;
+test("media shorthands generate the corresponding variants", async (t) => {
+  for (const mixin of ["light", "dark", "print"]) {
+    await t.test(mixin, () => {
+      const actual = compile(`
+        .x {
+          @include utilities.${mixin}() {
+            color: red;
+          }
         }
-      }
-    `);
+      `);
 
-    assert.equal(actual, expected_media_variant(mixin, query), mixin);
+      const expected = expected_media_variant(mixin, built_in_media.get(mixin));
+
+      assert.equal(actual, expected);
+    });
   }
 });
 
@@ -664,51 +670,39 @@ test("options combines pseudo, responsive, and print variants", () => {
   );
 });
 
-test("variants rejects selectors whose target is not a class", () => {
-  assert.throws(
-    () =>
-      compile(`
-        button {
-          @include utilities.variants(hover) {
-            color: red;
-          }
-        }
-      `),
-    /Expected the final selector segment to be a single class/,
-  );
-});
-
-test("variants rejects compound classes and pseudo-elements", () => {
-  for (const selector of [".x.active", ".x::before"]) {
-    assert.throws(
-      () =>
-        compile(`
-          ${selector} {
-            @include utilities.variants(hover) {
-              color: red;
+test("variants rejects selectors whose target is not a single class", async (t) => {
+  for (const selector of ["button", ".x.active", ".x::before"]) {
+    await t.test(selector, () => {
+      assert.throws(
+        () =>
+          compile(`
+            ${selector} {
+              @include utilities.variants(hover) {
+                color: red;
+              }
             }
-          }
-        `),
-      /Expected the final selector segment to be a single class/,
-      selector,
-    );
+          `),
+        /Expected the final selector segment to be a single class/,
+      );
+    });
   }
 });
 
-test("options rejects compound classes and pseudo-elements", () => {
+test("options rejects compound classes and pseudo-elements", async (t) => {
   for (const selector of [".x.active", ".x::before"]) {
-    assert.throws(
-      () =>
-        compile(`
-          ${selector} {
-            @include utilities.options((red: red)) using ($key, $value) {
-              color: $value;
+    await t.test(selector, () => {
+      assert.throws(
+        () =>
+          compile(`
+            ${selector} {
+              @include utilities.options((red: red)) using ($key, $value) {
+                color: $value;
+              }
             }
-          }
-        `),
-      /Expected the final selector segment to be a single class/,
-      selector,
-    );
+          `),
+        /Expected the final selector segment to be a single class/,
+      );
+    });
   }
 });
 
