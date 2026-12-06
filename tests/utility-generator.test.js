@@ -169,17 +169,19 @@ test("media variants named with group- only add a class prefix", () => {
   );
 });
 
-test("built-in media variants generate their query and class prefix", () => {
+test("built-in media variants generate their query and class prefix", async (t) => {
   for (const [variant, query] of built_in_media) {
-    const actual = compile(`
-      .x {
-        @include utilities.variants(${variant}) {
-          color: red;
+    await t.test(variant, () => {
+      const actual = compile(`
+        .x {
+          @include utilities.variants(${variant}) {
+            color: red;
+          }
         }
-      }
-    `);
+      `);
 
-    assert.equal(actual, expected_media_variant(variant, query), variant);
+      assert.equal(actual, expected_media_variant(variant, query));
+    });
   }
 });
 
@@ -257,23 +259,25 @@ test("responsive uses the default breakpoint map", () => {
   );
 });
 
-test("reserved breakpoint names are rejected", () => {
+test("reserved breakpoint names are rejected", async (t) => {
   for (const name of ["responsive", ...built_in_media.keys()]) {
-    assert.throws(
-      () => compile("", `(${name}: 900px)`),
-      new RegExp(`Breakpoint \`${name}\` conflicts with a media variant\\.`),
-      name,
-    );
+    await t.test(name, () => {
+      assert.throws(
+        () => compile("", `(${name}: 900px)`),
+        new RegExp(`Breakpoint \`${name}\` conflicts with a media variant\\.`),
+      );
+    });
   }
 });
 
-test("breakpoints must be zero or non-negative lengths", () => {
+test("breakpoints must be zero or non-negative lengths", async (t) => {
   for (const value of ["null", "false", "400", "-1px"]) {
-    assert.throws(
-      () => compile("", `(invalid: ${value})`),
-      /Breakpoint `invalid` must be zero or a non-negative length\./,
-      value,
-    );
+    await t.test(value, () => {
+      assert.throws(
+        () => compile("", `(invalid: ${value})`),
+        /Breakpoint `invalid` must be zero or a non-negative length\./,
+      );
+    });
   }
 });
 
@@ -356,19 +360,21 @@ test("responsive combines with pseudo variants", () => {
   );
 });
 
-test("media shorthands generate the corresponding variants", () => {
+test("media shorthands generate the corresponding variants", async (t) => {
   for (const mixin of ["light", "dark", "print"]) {
-    const actual = compile(`
-      .x {
-        @include utilities.${mixin}() {
-          color: red;
+    await t.test(mixin, () => {
+      const actual = compile(`
+        .x {
+          @include utilities.${mixin}() {
+            color: red;
+          }
         }
-      }
-    `);
+      `);
 
-    const expected = expected_media_variant(mixin, built_in_media.get(mixin));
+      const expected = expected_media_variant(mixin, built_in_media.get(mixin));
 
-    assert.equal(actual, expected, mixin);
+      assert.equal(actual, expected);
+    });
   }
 });
 
@@ -664,37 +670,39 @@ test("options combines pseudo, responsive, and print variants", () => {
   );
 });
 
-test("variants rejects selectors whose target is not a single class", () => {
+test("variants rejects selectors whose target is not a single class", async (t) => {
   for (const selector of ["button", ".x.active", ".x::before"]) {
-    assert.throws(
-      () =>
-        compile(`
-          ${selector} {
-            @include utilities.variants(hover) {
-              color: red;
+    await t.test(selector, () => {
+      assert.throws(
+        () =>
+          compile(`
+            ${selector} {
+              @include utilities.variants(hover) {
+                color: red;
+              }
             }
-          }
-        `),
-      /Expected the final selector segment to be a single class/,
-      selector,
-    );
+          `),
+        /Expected the final selector segment to be a single class/,
+      );
+    });
   }
 });
 
-test("options rejects compound classes and pseudo-elements", () => {
+test("options rejects compound classes and pseudo-elements", async (t) => {
   for (const selector of [".x.active", ".x::before"]) {
-    assert.throws(
-      () =>
-        compile(`
-          ${selector} {
-            @include utilities.options((red: red)) using ($key, $value) {
-              color: $value;
+    await t.test(selector, () => {
+      assert.throws(
+        () =>
+          compile(`
+            ${selector} {
+              @include utilities.options((red: red)) using ($key, $value) {
+                color: $value;
+              }
             }
-          }
-        `),
-      /Expected the final selector segment to be a single class/,
-      selector,
-    );
+          `),
+        /Expected the final selector segment to be a single class/,
+      );
+    });
   }
 });
 
